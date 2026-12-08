@@ -2,7 +2,7 @@
 
 ## 重放已归档的 trace
 
-在 x86-64 Ubuntu 或 WSL2 Ubuntu 的仓库根目录运行。重放需要 Bash、Make、C11 编译器和 Python 3.8+ 标准库。脚本逐份解压并校验 SHA-256 与行数，运行六种配置，检查计数守恒，生成 [24 组原始结果](results.csv)。
+在 x86-64 Ubuntu 或 WSL2 Ubuntu 的仓库根目录运行。重放需要 Bash、Make、C11 编译器和 Python 3.8+ 标准库。脚本逐份解压并校验 SHA-256 与行数，检查计数守恒，先生成 [24 组 victim 实验结果](results.csv)，随后重放 276 个合规设计并生成各程序 AMAT 和综合排名。[面积扫描、选型、图表及数据入口](DESIGN.md)
 
 ```bash
 make test
@@ -58,7 +58,7 @@ diff experiments/recorded/manifest.csv /tmp/cs2202-recapture/recorded/manifest.c
 - **nussinov** 的 1,519 次命中中，1,470 次对应 L1 冲突 miss，49 次对应容量 miss。16 项比 8 项多拦下 314 次 L2 查询。
 - **mvt** 在 base-v0 中有 149,719 次 L1 冲突 miss，base-v16 仅拦下 49 次。3C 的冲突计数说明同容量全相联缓存能命中，8 或 16 项 victim 能否拦截还取决于重用之前它已接收多少次驱逐。base-v0 的 L2 有 19,521 次容量 miss，说明 MEDIUM 输入确实给 L2 施加了容量压力。
 - **gemm、jacobi-2d** 在两套布局下均无 VC 命中。这两份 trace 的 L1 冲突 miss 也均为零。
-- **查询收益与延迟**。四程序各自固定几何时，开关前后的 L2 miss 完全相同。串行模型里，即使交换耗时取零，开启 VC 的延迟增量仍为 `(VC 查询数 × VC 时延 − VC 命中数 × L2 时延) / 原始需求数`。small-v16 的收支平衡命中率为 0.3809 / 1.09833 = 34.68%；实际最高的 nussinov 为 2.24%，每次需求平均多 0.00805 ns。四个程序在现有两套布局中都无法通过串行 VC 降低 AMAT。这项同布局结论无需假设主存时延；跨布局总排名仍需选定主存时延并做敏感性分析。
+- **查询收益与延迟**。四程序各自固定几何时，开关前后的 L2 miss 完全相同。串行模型里，即使交换耗时取零，开启 VC 的延迟增量仍为 `(VC 查询数 × VC 时延 − VC 命中数 × L2 时延) / 原始需求数`。small-v16 的收支平衡命中率为 0.3809 / 1.09833 = 34.68%；实际最高的 nussinov 为 2.24%，每次需求平均多 0.00805 ns。四个程序在现有两套布局中都无法通过串行 VC 降低 AMAT。这项同布局结论无需假设主存时延；跨布局排名与 80 ns 取值见[选型分析](DESIGN.md)。
 
 每行结果含 trace 摘要、配置、面积与原始整数计数。`vc_capacity/conflict/compulsory` 按被拦下的 L1 miss 类型归因。`memory_requests` 等于 L2 需求 miss，未建模脏块写回。重放脚本逐行检查两级的 3C 之和、访问数和 `L2 查询 = L1 miss − VC 命中`，并核对同一几何各开关档位的 L1 计数一致。
 
