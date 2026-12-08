@@ -1,24 +1,42 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "cache.h"
+#include "threec.h"
 
 #include <ctype.h>
 #include <errno.h>
+#include <getopt.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 typedef struct {
+    uint64_t set_bits;
+    uint64_t ways;
+    uint64_t block_bits;
+} Geometry;
+
+typedef struct {
+    Cache cache;
+    ThreeC *classifier;
     uint64_t hits;
     uint64_t misses;
     uint64_t evictions;
-} Stats;
+    uint64_t miss_types[THREEC_ERROR];
+} Level;
+
+typedef struct {
+    Level l1;
+    Level l2;
+    bool two_levels;
+    uint64_t demand_accesses;
+} Simulation;
 
 static void usage(FILE *output, const char *program)
 {
-    fprintf(output, "Usage: %s -s <set bits> -E <ways> -b <block bits> -t <trace>\n", program);
+    fprintf(output, "Usage: %s -s <set bits> -E <ways> -b <block bits> -t <trace>\n"
+                    "       [--l2 <set bits>,<ways>,<block bits>]\n", program);
 }
 
 static const char *skip_space(const char *text)
@@ -53,7 +71,15 @@ static bool parse_arg(const char *text, uint64_t *value)
     return parse_number(text, 10, value, &end) && *end == '\0';
 }
 
-static bool parse_access(const char *line, char *operation, uint64_t *address)
+static bool parse_geometry(const char *text, Geometry *geometry)
+{
+    const char *end;
+    return parse_number(text, 10, &geometry->set_bits, &end) && *end == ',' &&
+           parse_number(end + 1, 10, &geometry->ways, &end) && *end == ',' &&
+           parse_arg(end + 1, &geometry->block_bits);
+}
+
+static bool parse_access(const char *line, char *operation, uint64_t *address, uint64_t *size)
 {
     *operation = *line++;
     if (!strchr("ILSM", *operation) || !isspace((unsigned char)*line)) {
@@ -61,23 +87,75 @@ static bool parse_access(const char *line, char *operation, uint64_t *address)
     }
 
     const char *next;
-    uint64_t size;
     return parse_number(skip_space(line), 16, address, &next) && *next == ',' &&
-           parse_number(next + 1, 10, &size, &next) && size > 0 && *skip_space(next) == '\0';
+           parse_number(next + 1, 10, size, &next) && *size > 0 && *skip_space(next) == '\0';
 }
 
-static void record_access(Cache *cache, Stats *stats, uint64_t address)
+static bool init_level(Level *level, Geometry geometry, bool classify)
 {
-    CacheResult result = cache_access(cache, address);
-    if (result == CACHE_HIT) {
-        ++stats->hits;
+    if (geometry.set_bits >= 64 || geometry.block_bits >= 64 ||
+        geometry.ways == 0 || geometry.ways > SIZE_MAX ||
+        !cache_init(&level->cache, (unsigned)geometry.set_bits,
+                    (size_t)geometry.ways, (unsigned)geometry.block_bits)) {
+        return false;
+    }
+
+    if (classify) {
+        level->classifier = threec_create(level->cache.set_count * level->cache.ways);
+        return level->classifier != NULL;
+    }
+    return true;
+}
+
+static void destroy_level(Level *level)
+{
+    threec_destroy(level->classifier);
+    cache_destroy(&level->cache);
+}
+
+static bool access_level(Level *level, uint64_t address, bool *missed)
+{
+    MissKind kind = THREEC_ERROR;
+    if (level->classifier) {
+        kind = threec_access(level->classifier, address >> level->cache.block_bits);
+        if (kind == THREEC_ERROR) {
+            return false;
+        }
+    }
+
+    CacheResult result = cache_access(&level->cache, address);
+    *missed = result != CACHE_HIT;
+    if (*missed) {
+        ++level->misses;
+        level->evictions += result == CACHE_MISS_WITH_EVICTION;
+        if (level->classifier) {
+            ++level->miss_types[kind];
+        }
     } else {
-        ++stats->misses;
-        stats->evictions += result == CACHE_MISS_WITH_EVICTION;
+        ++level->hits;
+    }
+    return true;
+}
+
+static bool access_operation(Simulation *sim, uint64_t address, uint64_t last_address)
+{
+    unsigned bits = sim->l1.cache.block_bits;
+    uint64_t last_block = last_address >> bits;
+
+    ++sim->demand_accesses;
+    for (uint64_t block = address >> bits;; ++block) {
+        bool missed;
+        if (!access_level(&sim->l1, block << bits, &missed) ||
+            (sim->two_levels && missed && !access_level(&sim->l2, block << bits, &missed))) {
+            return false;
+        }
+        if (block == last_block) {
+            return true;
+        }
     }
 }
 
-static bool replay(FILE *input, const char *path, Cache *cache, Stats *stats)
+static bool replay(FILE *input, const char *path, Simulation *sim)
 {
     char *line = NULL;
     size_t capacity = 0;
@@ -93,7 +171,8 @@ static bool replay(FILE *input, const char *path, Cache *cache, Stats *stats)
 
         char operation;
         uint64_t address;
-        if (!parse_access(record, &operation, &address)) {
+        uint64_t size;
+        if (!parse_access(record, &operation, &address, &size)) {
             fprintf(stderr, "%s:%zu: invalid trace record\n", path, line_number);
             ok = false;
             break;
@@ -102,10 +181,23 @@ static bool replay(FILE *input, const char *path, Cache *cache, Stats *stats)
             continue;
         }
 
-        // Cache Lab counts the starting block only and treats M as read, then write.
-        record_access(cache, stats, address);
-        if (operation == 'M') {
-            record_access(cache, stats, address);
+        // The legacy Cache Lab mode queries only the first block of a reference.
+        uint64_t last_address = address;
+        if (sim->two_levels) {
+            if (size - 1 > UINT64_MAX - address) {
+                fprintf(stderr, "%s:%zu: access exceeds the address space\n", path, line_number);
+                ok = false;
+                break;
+            }
+            last_address += size - 1;
+        }
+
+        // For M, complete the read across all covered blocks before starting the write.
+        if (!access_operation(sim, address, last_address) ||
+            (operation == 'M' && !access_operation(sim, address, last_address))) {
+            fprintf(stderr, "%s:%zu: failed to allocate 3C history\n", path, line_number);
+            ok = false;
+            break;
         }
     }
 
@@ -117,15 +209,29 @@ static bool replay(FILE *input, const char *path, Cache *cache, Stats *stats)
     return ok;
 }
 
+static void print_level(const char *name, const Level *level)
+{
+    printf("%s accesses:%" PRIu64 " hits:%" PRIu64 " misses:%" PRIu64
+           " evictions:%" PRIu64 " compulsory:%" PRIu64 " capacity:%" PRIu64
+           " conflict:%" PRIu64 "\n", name, level->hits + level->misses,
+           level->hits, level->misses, level->evictions, level->miss_types[MISS_COMPULSORY],
+           level->miss_types[MISS_CAPACITY], level->miss_types[MISS_CONFLICT]);
+}
+
 int main(int argc, char **argv)
 {
+    const struct option options[] = {
+        {"l2", required_argument, NULL, 'l'},
+        {0},
+    };
     const char *set_arg = NULL;
     const char *ways_arg = NULL;
     const char *block_arg = NULL;
     const char *path = NULL;
+    const char *l2_arg = NULL;
 
     int option;
-    while ((option = getopt(argc, argv, "hs:E:b:t:")) != -1) {
+    while ((option = getopt_long(argc, argv, "hs:E:b:t:", options, NULL)) != -1) {
         switch (option) {
         case 'h':
             usage(stdout, argv[0]);
@@ -142,19 +248,25 @@ int main(int argc, char **argv)
         case 't':
             path = optarg;
             break;
+        case 'l':
+            l2_arg = optarg;
+            break;
         default:
             usage(stderr, argv[0]);
             return EXIT_FAILURE;
         }
     }
 
-    uint64_t set_bits;
-    uint64_t ways;
-    uint64_t block_bits;
-    if (optind != argc || !path || !parse_arg(set_arg, &set_bits) ||
-        !parse_arg(ways_arg, &ways) || !parse_arg(block_arg, &block_bits) ||
-        set_bits >= 64 || block_bits >= 64 || ways == 0 || ways > SIZE_MAX) {
+    Geometry l1;
+    Geometry l2;
+    if (optind != argc || !path || !parse_arg(set_arg, &l1.set_bits) ||
+        !parse_arg(ways_arg, &l1.ways) || !parse_arg(block_arg, &l1.block_bits) ||
+        (l2_arg && !parse_geometry(l2_arg, &l2))) {
         usage(stderr, argv[0]);
+        return EXIT_FAILURE;
+    }
+    if (l2_arg && l1.block_bits != l2.block_bits) {
+        fprintf(stderr, "L1 and L2 must have the same block size\n");
         return EXIT_FAILURE;
     }
 
@@ -164,22 +276,26 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    Cache cache;
-    if (!cache_init(&cache, (unsigned)set_bits, (size_t)ways, (unsigned)block_bits)) {
+    Simulation sim = {.two_levels = l2_arg != NULL};
+    bool ok = init_level(&sim.l1, l1, sim.two_levels) &&
+              (!sim.two_levels || init_level(&sim.l2, l2, true));
+    if (ok) {
+        ok = replay(input, path, &sim);
+    } else {
         fprintf(stderr, "Invalid cache geometry or allocation failed\n");
-        fclose(input);
-        return EXIT_FAILURE;
     }
-
-    Stats stats = {0};
-    bool ok = replay(input, path, &cache, &stats);
-    cache_destroy(&cache);
     fclose(input);
-    if (!ok) {
-        return EXIT_FAILURE;
+
+    if (ok && sim.two_levels) {
+        printf("demand_accesses:%" PRIu64 "\n", sim.demand_accesses);
+        print_level("L1", &sim.l1);
+        print_level("L2", &sim.l2);
+    } else if (ok) {
+        printf("hits:%" PRIu64 " misses:%" PRIu64 " evictions:%" PRIu64 "\n",
+               sim.l1.hits, sim.l1.misses, sim.l1.evictions);
     }
 
-    printf("hits:%" PRIu64 " misses:%" PRIu64 " evictions:%" PRIu64 "\n",
-           stats.hits, stats.misses, stats.evictions);
-    return EXIT_SUCCESS;
+    destroy_level(&sim.l2);
+    destroy_level(&sim.l1);
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

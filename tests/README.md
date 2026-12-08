@@ -15,3 +15,7 @@ bash tests/check-reference.sh /path/to/csim-ref
 | `instruction-only.trace` | 1 / 1 / 2 | 0 | 0 | 0 | 纯指令访问的 trace |
 
 参数 `s` 和 `b` 是组数与块字节数的以 2 为底对数。3C 值为手算预期，脚本核对的是 `csim-ref` 提供的 hit、miss、eviction 三项。同一脚本也接受本项目的 `./build/csim`，`make test` 即调用该脚本。
+
+## 两级和 Cachegrind
+
+`make test` 还用手算 trace 核对 L2 请求过滤、逐级 3C、跨行 `M`、空数据输入、3C 历史扩容和非法参数。安装 Valgrind 后，用 `make test-cachegrind` 运行对齐基线和三个差异探针。探针使用固定位置的 x86-64 汇编读写，对照数据和口径见 [实验文档](../experiments/README.md#cachegrind-对照)。

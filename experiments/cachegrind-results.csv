@@ -1,0 +1,5 @@
+case,sim_demand_ops,cg_data_refs,sim_l1_misses,cg_d1_misses,sim_l2_misses,cg_ll_data_misses
+aligned,6,6,5,5,3,3
+cross_line,1,1,2,1,2,1
+modify,2,1,1,1,1,1
+shared_ll,3,3,3,3,2,3

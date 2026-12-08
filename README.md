@@ -7,6 +7,8 @@
 - [技术方案与三人分工](PLAN.md)
 - [基础测试及预期结果](tests/README.md)
 - [实验框架和数据流](experiments/README.md)
+- [过程记录与路线图](PROCESS.md)
+- [报告、贡献预案与答辩练习](REPORT-DRAFT.md)
 
 ## 运行骨架
 
@@ -15,17 +17,21 @@
 ```bash
 make test
 ./build/csim -s 1 -E 1 -b 2 -t tests/direct.trace
+./build/csim -s 1 -E 1 -b 2 --l2 1,2,2 -t tests/direct.trace
 ```
 
-样例输出为 `hits:3 misses:4 evictions:2`。`-s` 是组索引的位数，`-E` 是组内路数，`-b` 是块内偏移的位数。单级模式用 LRU 和写分配，逐行读取 trace，按 Cache Lab 口径忽略 `I` 并将 `M` 视为读后写。
+单级样例输出为 `hits:3 misses:4 evictions:2`。`-s` 是组索引的位数，`-E` 是组内路数，`-b` 是块内偏移的位数。单级模式用 LRU 和写分配，逐行读取 trace，按 Cache Lab 口径忽略 `I` 并将 `M` 视为读后写。
+
+加上 `--l2 <组索引位数>,<路数>,<块内偏移位数>` 开启两级和逐级 3C。当前两级使用相同块大小。输出包含原始需求操作数以及各级行访问、命中、未命中、驱逐和 3C。安装 Valgrind 后，可以用 `make test-cachegrind` 重跑短探针对照。
 
 ## 项目框架
 
 ```text
-src/cache.h, cache.c  单级缓存核心，供后续 L1/L2 和全相联对照复用
-src/csim.c            命令行、trace 读取和单级统计
+src/cache.h, cache.c  单级缓存核心，供 L1 和 L2 复用
+src/csim.c            命令行、trace 重放与 L1/L2 查找顺序
+src/threec.h, threec.c 历史集合、全相联 LRU 与逐级 3C
 tests/                可手算的 trace、预期结果与回归脚本
 experiments/          PolyBench → Valgrind → 模拟器 → AMAT 的实验接口
 ```
 
-后续先接两级缓存和 3C（强制、容量、冲突）统计，再接 PolyBench 工作负载、CACTI 配置扫描和 victim cache。课程发放的 PDF 与依赖包从课程渠道获取。最终实验产出 `experiments/run.sh`、`experiments/results.csv`，再用结果写 `report.pdf` 和 `slides.pdf`。
+后续接 PolyBench 工作负载、CACTI 配置扫描和 victim cache。课程发放的 PDF 与依赖包从课程渠道获取。最终实验产出 `experiments/run.sh`、`experiments/results.csv`，再用结果写 `report.pdf` 和 `slides.pdf`。
