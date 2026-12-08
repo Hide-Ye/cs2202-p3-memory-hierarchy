@@ -1,6 +1,6 @@
 # 基础测试
 
-用 Ubuntu 或 WSL2，在仓库根目录运行：
+用 Ubuntu 或 WSL2，在仓库根目录运行 `make test` 验证本项目的模拟器。核对课程参考工具时，可以运行：
 
 ```bash
 bash tests/check-reference.sh /path/to/csim-ref
@@ -14,4 +14,4 @@ bash tests/check-reference.sh /path/to/csim-ref
 | `capacity.trace` | 1 / 2 / 2 | 0 | 6 | 2 | 共访问 5 个不同块，3C 为 5 次强制、1 次容量 |
 | `instruction-only.trace` | 1 / 1 / 2 | 0 | 0 | 0 | 纯指令访问的 trace |
 
-参数 `s` 和 `b` 是组数与块字节数的以 2 为底对数。3C 值为手算预期，脚本核对的是 `csim-ref` 提供的 hit、miss、eviction 三项。等组内模拟器支持相同命令行后，可将它的路径传给同一脚本。
+参数 `s` 和 `b` 是组数与块字节数的以 2 为底对数。3C 值为手算预期，脚本核对的是 `csim-ref` 提供的 hit、miss、eviction 三项。同一脚本也接受本项目的 `./build/csim`，`make test` 即调用该脚本。

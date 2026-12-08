@@ -4,7 +4,7 @@
 
 ## A · 模拟器与正确性
 
-- [ ] 按 `csim-ref` 行为实现单级 LRU、写分配。验收：课件 trace 和仓库短 trace 的 hit/miss/eviction 统计逐项一致。
+- [x] 实现单级 LRU、写分配。在 WSL2 上，`make test` 通过 5 个自制 trace，另用 5 个课程 trace × 4 种配置与 `csim-ref` 对照，三项计数全部一致。
 - [ ] 实现两级访问和统计。验收：记录 L1d 与 LL 参数、对比 `cachegrind`，每项差异附可复现用例和原因。
 - [ ] 实现 3C。验收：用可手算 trace 覆盖首次访问、容量及冲突三类，并核对三类之和等于该缓存的未命中总数。
 
