@@ -22,7 +22,7 @@ typedef enum {
 } CacheResult;
 
 bool cache_init(Cache *cache, unsigned set_bits, size_t ways, unsigned block_bits);
-CacheResult cache_access(Cache *cache, uint64_t address);
+CacheResult cache_access(Cache *cache, uint64_t address, uint64_t *evicted_block);
 void cache_destroy(Cache *cache);
 
 #endif

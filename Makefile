@@ -14,6 +14,7 @@ build/csim: $(SOURCES) $(HEADERS)
 test: build/csim
 	bash tests/check-reference.sh ./build/csim
 	bash tests/check-hierarchy.sh ./build/csim
+	bash tests/check-victim.sh
 
 test-cachegrind: build/csim
 	bash tests/check-cachegrind.sh

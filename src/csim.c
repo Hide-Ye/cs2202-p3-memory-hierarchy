@@ -27,6 +27,21 @@ typedef struct {
 } Level;
 
 typedef struct {
+    // Valid victim blocks, newest first.
+    uint64_t *blocks;
+    size_t count;
+    size_t capacity;
+    uint64_t hits_by_kind[THREEC_ERROR];
+} Victim;
+
+typedef struct {
+    CacheResult result;
+    MissKind kind;
+    uint64_t evicted;
+} Access;
+
+typedef struct {
+    Victim victim;
     Level l1;
     Level l2;
     bool two_levels;
@@ -36,7 +51,7 @@ typedef struct {
 static void usage(FILE *output, const char *program)
 {
     fprintf(output, "Usage: %s -s <set bits> -E <ways> -b <block bits> -t <trace>\n"
-                    "       [--l2 <set bits>,<ways>,<block bits>]\n", program);
+                    "       [--l2 <set bits>,<ways>,<block bits> [--victim <entries>]]\n", program);
 }
 
 static const char *skip_space(const char *text)
@@ -113,7 +128,7 @@ static void destroy_level(Level *level)
     cache_destroy(&level->cache);
 }
 
-static bool access_level(Level *level, uint64_t address, bool *missed)
+static bool access_level(Level *level, uint64_t address, Access *access)
 {
     MissKind kind = THREEC_ERROR;
     if (level->classifier) {
@@ -123,9 +138,10 @@ static bool access_level(Level *level, uint64_t address, bool *missed)
         }
     }
 
-    CacheResult result = cache_access(&level->cache, address);
-    *missed = result != CACHE_HIT;
-    if (*missed) {
+    CacheResult result = cache_access(&level->cache, address, &access->evicted);
+    access->result = result;
+    access->kind = kind;
+    if (result != CACHE_HIT) {
         ++level->misses;
         level->evictions += result == CACHE_MISS_WITH_EVICTION;
         if (level->classifier) {
@@ -137,6 +153,30 @@ static bool access_level(Level *level, uint64_t address, bool *missed)
     return true;
 }
 
+static bool victim_lookup(Victim *victim, uint64_t block, const Access *l1)
+{
+    size_t position = 0;
+    while (position < victim->count && victim->blocks[position] != block) {
+        ++position;
+    }
+    bool hit = position < victim->count;
+    if (hit) {
+        ++victim->hits_by_kind[l1->kind];
+        --victim->count;
+        memmove(victim->blocks + position, victim->blocks + position + 1,
+                (victim->count - position) * sizeof(*victim->blocks));
+    }
+    if (l1->result == CACHE_MISS_WITH_EVICTION) {
+        if (victim->count < victim->capacity) {
+            ++victim->count;
+        }
+        memmove(victim->blocks + 1, victim->blocks,
+                (victim->count - 1) * sizeof(*victim->blocks));
+        victim->blocks[0] = l1->evicted;
+    }
+    return hit;
+}
+
 static bool access_operation(Simulation *sim, uint64_t address, uint64_t last_address)
 {
     unsigned bits = sim->l1.cache.block_bits;
@@ -144,10 +184,16 @@ static bool access_operation(Simulation *sim, uint64_t address, uint64_t last_ad
 
     ++sim->demand_accesses;
     for (uint64_t block = address >> bits;; ++block) {
-        bool missed;
-        if (!access_level(&sim->l1, block << bits, &missed) ||
-            (sim->two_levels && missed && !access_level(&sim->l2, block << bits, &missed))) {
+        Access l1 = {0};
+        if (!access_level(&sim->l1, block << bits, &l1)) {
             return false;
+        }
+        if (sim->two_levels && l1.result != CACHE_HIT) {
+            bool rescued = sim->victim.capacity && victim_lookup(&sim->victim, block, &l1);
+            Access l2;
+            if (!rescued && !access_level(&sim->l2, block << bits, &l2)) {
+                return false;
+            }
         }
         if (block == last_block) {
             return true;
@@ -222,6 +268,7 @@ int main(int argc, char **argv)
 {
     const struct option options[] = {
         {"l2", required_argument, NULL, 'l'},
+        {"victim", required_argument, NULL, 'v'},
         {0},
     };
     const char *set_arg = NULL;
@@ -229,6 +276,7 @@ int main(int argc, char **argv)
     const char *block_arg = NULL;
     const char *path = NULL;
     const char *l2_arg = NULL;
+    uint64_t victim_entries = 0;
 
     int option;
     while ((option = getopt_long(argc, argv, "hs:E:b:t:", options, NULL)) != -1) {
@@ -248,6 +296,12 @@ int main(int argc, char **argv)
         case 't':
             path = optarg;
             break;
+        case 'v':
+            if (!parse_arg(optarg, &victim_entries) || victim_entries > SIZE_MAX / sizeof(uint64_t)) {
+                usage(stderr, argv[0]);
+                return EXIT_FAILURE;
+            }
+            break;
         case 'l':
             l2_arg = optarg;
             break;
@@ -265,6 +319,10 @@ int main(int argc, char **argv)
         usage(stderr, argv[0]);
         return EXIT_FAILURE;
     }
+    if (victim_entries && !l2_arg) {
+        fprintf(stderr, "Victim cache requires --l2\n");
+        return EXIT_FAILURE;
+    }
     if (l2_arg && l1.block_bits != l2.block_bits) {
         fprintf(stderr, "L1 and L2 must have the same block size\n");
         return EXIT_FAILURE;
@@ -279,6 +337,11 @@ int main(int argc, char **argv)
     Simulation sim = {.two_levels = l2_arg != NULL};
     bool ok = init_level(&sim.l1, l1, sim.two_levels) &&
               (!sim.two_levels || init_level(&sim.l2, l2, true));
+    if (ok && victim_entries) {
+        sim.victim.capacity = (size_t)victim_entries;
+        sim.victim.blocks = calloc(sim.victim.capacity, sizeof(*sim.victim.blocks));
+        ok = sim.victim.blocks != NULL;
+    }
     if (ok) {
         ok = replay(input, path, &sim);
     } else {
@@ -290,11 +353,19 @@ int main(int argc, char **argv)
         printf("demand_accesses:%" PRIu64 "\n", sim.demand_accesses);
         print_level("L1", &sim.l1);
         print_level("L2", &sim.l2);
+        if (sim.victim.capacity) {
+            const uint64_t *h = sim.victim.hits_by_kind;
+            printf("VC queries:%" PRIu64 " hits:%" PRIu64 " compulsory:%" PRIu64
+                   " capacity:%" PRIu64 " conflict:%" PRIu64 "\n", sim.l1.misses,
+                   h[MISS_COMPULSORY] + h[MISS_CAPACITY] + h[MISS_CONFLICT],
+                   h[MISS_COMPULSORY], h[MISS_CAPACITY], h[MISS_CONFLICT]);
+        }
     } else if (ok) {
         printf("hits:%" PRIu64 " misses:%" PRIu64 " evictions:%" PRIu64 "\n",
                sim.l1.hits, sim.l1.misses, sim.l1.evictions);
     }
 
+    free(sim.victim.blocks);
     destroy_level(&sim.l2);
     destroy_level(&sim.l1);
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;

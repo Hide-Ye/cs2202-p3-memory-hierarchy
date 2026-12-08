@@ -34,7 +34,7 @@ bool cache_init(Cache *cache, unsigned set_bits, size_t ways, unsigned block_bit
     return true;
 }
 
-CacheResult cache_access(Cache *cache, uint64_t address)
+CacheResult cache_access(Cache *cache, uint64_t address, uint64_t *evicted_block)
 {
     uint64_t block = address >> cache->block_bits;
     size_t set_index = (size_t)(block & (cache->set_count - 1));
@@ -55,6 +55,9 @@ CacheResult cache_access(Cache *cache, uint64_t address)
 
     // Unused lines have timestamp zero and take priority over LRU eviction.
     CacheResult result = replacement->last_used == 0 ? CACHE_MISS : CACHE_MISS_WITH_EVICTION;
+    if (result == CACHE_MISS_WITH_EVICTION) {
+        *evicted_block = replacement->block;
+    }
     *replacement = (CacheLine){.block = block, .last_used = cache->clock};
     return result;
 }
