@@ -34,4 +34,4 @@ tests/                可手算的 trace、预期结果与回归脚本
 experiments/          PolyBench → Valgrind → 模拟器 → AMAT 的实验接口
 ```
 
-后续接 PolyBench 工作负载、CACTI 配置扫描和 victim cache。课程发放的 PDF 与依赖包从课程渠道获取。最终实验产出 `experiments/run.sh`、`experiments/results.csv`，再用结果写 `report.pdf` 和 `slides.pdf`。
+四份压缩 trace 和 CACTI 标定结果已归档。在 Ubuntu / WSL2 安装 Python 3.8+ 后，运行 `bash experiments/run.sh` 可重放 24 组对照。用 `--victim 8` 或 `--victim 16` 开启两级模式的 victim cache，默认关闭。下一阶段做设计空间扫描和 AMAT 敏感性分析。[实验结果与复现步骤](experiments/README.md)
