@@ -2,6 +2,7 @@
 
 给定一组程序，在固定硬件面积预算内找出平均访存时间（AMAT）最低的 L1/L2 缓存方案。
 
+- [项目报告](report.pdf) · [8 分钟展示](slides.pdf) · [三人逐页讲解提示](REPORT-DRAFT.md#8-分钟分工与讲解提示)
 - [课程要求](REQUIREMENTS.md)
 - [任务与验收标准](TASKS.md)
 - [技术方案与三人分工](PLAN.md)
