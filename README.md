@@ -4,6 +4,7 @@
 
 - [课程要求](REQUIREMENTS.md)
 - [任务与验收标准](TASKS.md)
+- [技术方案与三人分工](PLAN.md)
 - [基础测试及预期结果](tests/README.md)
 
 ## 开始
