@@ -2,10 +2,9 @@
 from collections import defaultdict
 from math import prod
 
-from replay import EXP, read_csv, save_csv
+from experiment import EXP, WORKLOADS, read_csv, save_csv
 
 BASE = "32k8w-256k8w-64b"
-WORKLOADS = ("gemm", "jacobi-2d", "nussinov", "mvt")
 # Nominal 80 ns comes from the rounded Core i7 DDR3-1333 measurement in DESIGN.md.
 SCENARIOS = [(latency, 0, 0) for latency in (40, 80, 120, 160)] + [(80, 4, 0), (80, 4, 1)]
 
@@ -15,12 +14,12 @@ def main():
     counts = {(r["workload"], r["config_id"]): r for r in read_csv(EXP / "scan-counts.csv")}
     assert len(counts) == len(configs) * len(WORKLOADS)
     # Cross-check the overlapping cases against the previous milestone's separate replay.
+    by_layout = {(r["l1"], r["l2"], r["victim_entries"]): key for key, r in configs.items()}
+    assert len(by_layout) == len(configs)
     for old in read_csv(EXP / "results.csv"):
         if old["within_budget"] == "0":
             continue
-        key = BASE if old["l1"] == "L1base" else "16k4w-128k8w-64b"
-        if int(old["victim_entries"]):
-            key += "-v" + old["victim_entries"]
+        key = by_layout[old["l1"], old["l2"], old["victim_entries"]]
         row = counts[old["workload"], key]
         assert all(row[k] == old[k] for k in row if k != "config_id")
 
@@ -44,7 +43,7 @@ def main():
                 ratio = ns / values[BASE]
                 ratios[key][work] = ratio
                 detail.append(dict(**scenario, workload=work, config_id=key, amat_ns=ns, relative_amat=ratio))
-        scores = {key: prod(group.values()) ** 0.25 for key, group in ratios.items()}
+        scores = {key: prod(group.values()) ** (1 / len(WORKLOADS)) for key, group in ratios.items()}
         assert scores[BASE] == 1
         order = sorted(scores, key=lambda k: (scores[k], float(configs[k]["area_mm2"]), k))
         for rank, key in enumerate(order, start=1):

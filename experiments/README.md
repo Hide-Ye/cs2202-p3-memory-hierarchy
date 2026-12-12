@@ -9,6 +9,8 @@ make test
 bash experiments/run.sh
 ```
 
+[experiment.py](experiment.py) 统一定义工作负载、缓存组合、面积预算和表格读写。重放和扫描共用这些定义。评分按 L1、L2 和 victim 条目数核对两批重放结果，绘图直接读取评分表。
+
 ## 从课程包重新采集与标定
 
 将 `polybench-c-4.2.1-beta.tar.gz` 和 `cacti-master.tar.gz` 放在仓库上一级。自定义位置可分别设置 `POLYBENCH_ARCHIVE` 和 `CACTI_ARCHIVE`。额外依赖为 GCC/G++、GNU awk、binutils、gzip、Valgrind、允许关闭 ASLR 的 x86-64 Linux 环境。

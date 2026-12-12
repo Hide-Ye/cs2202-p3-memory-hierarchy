@@ -1,26 +1,12 @@
 """Verify the archived traces and replay the serial L1 / victim / L2 hierarchy."""
-import csv
 import gzip
 import hashlib
 import subprocess
 import tempfile
 from pathlib import Path
 
-EXP = Path("experiments")
-RECORDED = EXP / "recorded"
-
-
-def read_csv(path):
-    with path.open(newline="") as file:
-        return list(csv.DictReader(file))
-
-
-def save_csv(path, rows):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=rows[0], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-    Path(file.name).replace(path)
+from experiment import (EXP, LAYOUTS, RECORDED, VICTIM_ENTRIES, area_mm2,
+                        reference_design, save_csv, trace_manifest)
 
 
 def unpack(entry, trace):
@@ -65,20 +51,17 @@ def replay(trace, l1, l2, entries):
 
 
 def main():
-    arrays = {r["array"]: r for r in read_csv(EXP / "cacti.csv")}
-    budget = sum(float(arrays[k]["area_mm2"]) for k in ("L1base", "L2base"))
+    arrays, budget = reference_design()
     results = []
-    manifest = read_csv(RECORDED / "manifest.csv")
-    assert sorted(r["workload"] for r in manifest) == ["gemm", "jacobi-2d", "mvt", "nussinov"]
+    manifest = trace_manifest()
     with tempfile.TemporaryDirectory() as scratch:
         trace = Path(scratch) / "kernel.trace"
         for entry in manifest:
             unpack(entry, trace)
-            for layout in ("base", "small"):
-                l1, l2 = arrays["L1" + layout], arrays["L2" + layout]
-                for entries in (0, 8, 16):
-                    vc_area = float(arrays["VC" + str(entries)]["area_mm2"]) if entries else 0
-                    area = float(l1["area_mm2"]) + float(l2["area_mm2"]) + vc_area
+            for layout, (first, second) in LAYOUTS.items():
+                l1, l2 = arrays[first], arrays[second]
+                for entries in VICTIM_ENTRIES:
+                    area = area_mm2(l1, l2, arrays[f"VC{entries}"] if entries else None)
                     counts = replay(trace, l1, l2, entries)
                     l1_counts = [v for k, v in counts.items() if k.startswith("l1_") or k == "demand_accesses"]
                     if entries == 0:

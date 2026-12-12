@@ -3,8 +3,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from amat import BASE, WORKLOADS
-from replay import EXP, read_csv
+from amat import BASE
+from experiment import EXP, WORKLOADS, read_csv
 
 rows = read_csv(EXP / "rankings.csv")
 nominal = [r for r in rows if (r["memory_ns"], r["extra_ns_per_64B"]) == ("80", "0")]
@@ -27,8 +27,8 @@ detail = read_csv(EXP / "amat.csv")
 for offset, key, color, label in [(-.19, BASE, "#8495a5", "i7 baseline"), (.19, winner, blue, "Selected")]:
     group = {r["workload"]: float(r["amat_ns"]) for r in detail if r["config_id"] == key
              and (r["memory_ns"], r["extra_ns_per_64B"]) == ("80", "0")}
-    bars.bar([n + offset for n in range(4)], [group[w] for w in WORKLOADS], width=.37, color=color, label=label)
-bars.set(xticks=range(4), xticklabels=WORKLOADS, ylabel="AMAT (ns per demand)", title="Baseline and selected design")
+    bars.bar([n + offset for n in range(len(WORKLOADS))], [group[w] for w in WORKLOADS], width=.37, color=color, label=label)
+bars.set(xticks=range(len(WORKLOADS)), xticklabels=WORKLOADS, ylabel="AMAT (ns per demand)", title="Baseline and selected design")
 bars.legend(frameon=False)
 for panel in (ax, bars):
     panel.grid(axis="y", alpha=.2)
