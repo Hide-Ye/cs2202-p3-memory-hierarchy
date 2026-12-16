@@ -1,17 +1,38 @@
-# CS2202 P3 · Designing a Memory Hierarchy
+# 计算机组成原理 · 第 2 组 · 固定面积下的两级数据缓存设计
+
+CS2202 · Project 3 · Designing a Memory Hierarchy
 
 给定一组程序，在固定硬件面积预算内找出平均访存时间（AMAT）最低的 L1/L2 缓存方案。
 
-- [项目报告](report.pdf) · [8 分钟展示](slides.pdf) · [三人逐页讲解提示](REPORT-DRAFT.md#8-分钟分工与讲解提示)
+## 组内排练
+
+**[9 页幻灯片](slides.pdf)　·　[10 页报告](report.pdf)　·　[可打印的三人排练手册](rehearsal/guide.pdf)**
+
+**带讲稿练习**　[下载单文件放映稿](https://github.com/Hide-Ye/cs2202-p3-memory-hierarchy/raw/refs/heads/main/submission/slides.html)，用浏览器打开 HTML，点底部「讲稿」即可边看边讲。方向键翻页，Home 和 End 到首尾页。进入课件全屏会自动收起讲稿。 如浏览器只显示源码，请在[课件文件页](submission/slides.html)点右上方的下载按钮。
+
+**分段自测**　点下表里自己的讲稿。按页计时讲一遍，再合上讲稿，用文末四道折叠题自测。第二遍连讲，2:30 和 5:00 换人，8:00 停止。随后约 2 分钟问答，全员准备独立回答，禁用 AI。
+
+| 讲者 | 拟负责的工作 | 课堂讲解 | 时间 |
+|---|---|---|---|
+| [成员 A 的讲稿](rehearsal/A.md) | 模拟器、3C 分类与正确性验证 | 第 1–3 页 · 访问路径与参考工具 | 0:00–2:30 |
+| [成员 B 的讲稿](rehearsal/B.md) | PolyBench 采集、重放与工作负载分析 | 第 4–6 页 · 内核、3C 与 victim 对照 | 2:30–5:00 |
+| [成员 C 的讲稿](rehearsal/C.md) | CACTI、面积预算、AMAT 及敏感性分析 | 第 7–9 页 · 选型、排名和模型边界 | 5:00–8:00 |
+
+公开版以 A/B/C 表示成员，实名声明、学号及确认信息单独保存在课程版。贡献比例见报告首页，最终按实际工作共同确认。提交目录为 `CS2202_Project_2/`。
+
+[项目提交历史](https://github.com/Hide-Ye/cs2202-p3-memory-hierarchy/commits/main/) · [三人复核分工](TASKS.md#三人复核分工)
+
+## 项目资料
+
 - [课程要求](REQUIREMENTS.md)
 - [任务与验收标准](TASKS.md)
 - [技术方案与三人分工](PLAN.md)
 - [基础测试及预期结果](tests/README.md)
 - [实验框架和数据流](experiments/README.md)
 - [过程记录与路线图](PROCESS.md)
-- [报告、贡献预案与答辩练习](REPORT-DRAFT.md)
+- [贡献预案与三人交接提示](REPORT-DRAFT.md)
 
-## 运行骨架
+## 运行与验证
 
 在 x86 Ubuntu 或 Windows WSL2 Ubuntu 上安装 C11 编译器、Make 和 Bash，然后在仓库根目录执行：
 
