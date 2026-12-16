@@ -23,6 +23,12 @@ L2 accesses:4 hits:0 misses:4 evictions:3 compulsory:2 capacity:0 conflict:2'
 check 'capacity at both levels' "$test_dir/capacity.trace" 1 2 1,2,2 'demand_accesses:6
 L1 accesses:6 hits:0 misses:6 evictions:2 compulsory:5 capacity:1 conflict:0
 L2 accesses:6 hits:0 misses:6 evictions:2 compulsory:5 capacity:1 conflict:0'
+check 'read ending at the last byte stays in the warm line' "$test_dir/edge-fit.trace" 1 1 1,2,2 'demand_accesses:2
+L1 accesses:2 hits:1 misses:1 evictions:0 compulsory:1 capacity:0 conflict:0
+L2 accesses:1 hits:0 misses:1 evictions:0 compulsory:1 capacity:0 conflict:0'
+check 'split read sends only the cold line to L2' "$test_dir/edge-split.trace" 1 1 1,2,2 'demand_accesses:2
+L1 accesses:3 hits:1 misses:2 evictions:0 compulsory:2 capacity:0 conflict:0
+L2 accesses:2 hits:0 misses:2 evictions:0 compulsory:2 capacity:0 conflict:0'
 check 'cross-line modify reads all lines before writing' "$test_dir/cross-line.trace" 0 1 1,1,2 'demand_accesses:2
 L1 accesses:4 hits:0 misses:4 evictions:3 compulsory:2 capacity:2 conflict:0
 L2 accesses:4 hits:2 misses:2 evictions:0 compulsory:2 capacity:0 conflict:0'
